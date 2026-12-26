@@ -1,12 +1,12 @@
-# Lichtwahl 2.0
+# Lichtwahl 2.1
 
 Native App für Apple Silicon ab macOS 14. Der Build ist lokal signiert und nicht notarisiert. Die App liegt auf diesem Mac im persönlichen Programme-Ordner.
 
 ## Galerie
 
-- Zwei Finger auf dem Trackpad spreizen oder zusammenziehen. Das Raster merkt sich die gewählte Stufe von 2 bis 14 Spalten. Alternativ funktionieren ⌘+ und ⌘−.
-- Klick oder Punkt markiert eine Aufnahme oder hebt die Markierung auf. Im Raster gilt der Punkt für das Bild unter dem Zeiger, sonst für das zuletzt aktive oder erste Bild. Umschalt-Klick markiert einen Bereich.
-- Doppelklick öffnet das ganze Bild im Fenster. Links und rechts blättern. Punkt schaltet die Auswahl um. Esc oder Doppelklick führt zurück.
+- Zwei Finger auf dem Trackpad spreizen oder zusammenziehen. Die Bildgröße folgt der Geste direkt. Das Raster merkt sich die gewählte Stufe von 2 bis 14 Spalten. Alternativ funktionieren ⌘+ und ⌘−.
+- Klick oder Punkt markiert eine Aufnahme mit einem grünen Rahmen oder hebt die Markierung auf. Im Raster gilt der Punkt für das Bild unter dem Zeiger, sonst für das zuletzt aktive oder erste Bild. Umschalt-Klick markiert einen Bereich.
+- Doppelklick öffnet das ganze Bild im Fenster. Links und rechts blättern. Punkt schaltet die Auswahl um. Leertaste, Esc oder Doppelklick führt zurück.
 - Die erste Ansicht nutzt die Dateizeiten. Lichtwahl liest im Hintergrund die EXIF-Aufnahmezeit, speichert sie lokal und sortiert nach Ortszeit des Mac. Ohne EXIF bleibt die Dateizeit. Sobald die Prüfung fertig ist, kann der Import beginnen.
 - Über den Kartennamen unten links lässt sich ein anderer Ordner wählen.
 

@@ -53,11 +53,11 @@ struct Tile: View {
                 if picked || done {
                     Image(systemName:done ? "checkmark.seal.fill" : "checkmark.circle.fill")
                         .font(.system(size:20,weight:.semibold)).symbolRenderingMode(.palette)
-                        .foregroundStyle(.white,done ? Color.green : Color.accentColor)
+                        .foregroundStyle(.white,done ? Color.secondary : Color.green)
                         .background(.black.opacity(0.18),in:Circle()).shadow(radius:2).padding(6)
                 }
             }
-            .overlay { if picked {Rectangle().strokeBorder(Color.accentColor,lineWidth:2)} }
+            .overlay { if picked {RoundedRectangle(cornerRadius:2).strokeBorder(Color.green,lineWidth:4)} }
             .contentShape(Rectangle())
             .onTapGesture(count:2) { lib.cursor=shot; lib.focus=shot }
             .onTapGesture { lib.cursor=shot; lib.toggle(shot) }
@@ -71,12 +71,21 @@ struct Gallery: View {
     @EnvironmentObject var lib:Library
     @AppStorage("columns") var columns=5
     @State private var initial:Int?
+    @State private var pinchScale: CGFloat = 1
+    @State private var compensation: CGFloat = 1
+    @State private var pivot: UnitPoint = .center
+    @GestureState private var pinching = false
     @State private var pointed:Shot?
     @State private var zoomTarget:Shot?
 
     @State private var keys:Any?
     @Environment(\.accessibilityReduceMotion) var reduce
-    var motion: Animation? {reduce ? nil : .spring(response:0.29,dampingFraction:0.9)}
+    var motion: Animation? {reduce ? nil : .smooth(duration:0.20)}
+    func settleZoom() {
+        guard initial != nil else {return}
+        initial=nil; zoomTarget=nil
+        withAnimation(motion) {pinchScale=1; compensation=1}
+    }
     @ViewBuilder func days(_ groups:[DayGroup])->some View {
         ForEach(groups) { day in
             Section {
@@ -132,13 +141,47 @@ struct Gallery: View {
                         }
                     }.padding(.bottom,14)
                 }
-                .simultaneousGesture(MagnifyGesture(minimumScaleDelta:0.025).onChanged { v in
-                    if initial==nil { initial=columns; zoomTarget=pointed }
-                    resize(Int((CGFloat(initial ?? columns)/max(0.12,v.magnification)).rounded()),proxy)
-                }.onEnded {_ in initial=nil; zoomTarget=nil})
+                // Track the fingers at full resolution. Only the reflow into new rows
+                // is animated. An inverse scale keeps the apparent tile size continuous.
+                .scaleEffect(pinchScale * compensation, anchor:pivot)
+                .clipped()
+                .simultaneousGesture(MagnifyGesture(minimumScaleDelta:0.001)
+                    .updating($pinching) { _,state,_ in state=true }
+                    .onChanged { v in
+                        guard lib.focus==nil else {return}
+                        if initial==nil {
+                            initial=columns
+                            zoomTarget=pointed
+                            pivot=v.startAnchor
+                        }
+                        let base=CGFloat(initial ?? columns)
+                        let scale=min(base/2,max(base/14,v.magnification))
+                        var txn=Transaction(animation:nil)
+                        txn.disablesAnimations=true
+                        withTransaction(txn) {pinchScale=scale}
+                        let desired=base/scale
+                        // Hysteresis prevents oscillation at a column boundary.
+                        if abs(desired-CGFloat(columns)) > 0.55 {
+                            let next=Int(desired.rounded())
+                            withAnimation(reduce ? nil : .smooth(duration:0.16)) {
+                                compensation=CGFloat(next)/base
+                                columns=next
+                            }
+                            if let shot=zoomTarget {
+                                DispatchQueue.main.async {proxy.scrollTo(shot.id,anchor:nil)}
+                            }
+                        }
+                    }
+                    .onEnded { _ in settleZoom() })
+                .onChange(of:pinching) { _,active in if !active {settleZoom()} }
                 .opacity(lib.focus==nil ? 1:0).allowsHitTesting(lib.focus==nil)
                 if let shot=lib.focus {
                     Picture(shot:shot,large:true).id(shot).contentShape(Rectangle())
+                        .overlay {
+                            if lib.selected.contains(shot) {
+                                Rectangle().strokeBorder(Color.green,lineWidth:4).allowsHitTesting(false)
+                            }
+                        }
                         .onTapGesture(count:2){lib.focus=nil}
                         .overlay(alignment:.topLeading) {
                             Button {lib.focus=nil} label:{ Image(systemName:"chevron.left").font(.title3.bold()).padding(12).background(.black.opacity(0.5),in:Circle()) }
@@ -146,11 +189,12 @@ struct Gallery: View {
                         }
                         .overlay(alignment:.bottomTrailing) {
                             if lib.selected.contains(shot) || lib.imported.contains(shot) {
-                                Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,Color.accentColor).font(.title).padding()
+                                Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,lib.selected.contains(shot) ? Color.green : Color.secondary).font(.title).padding()
                             }
                         }
                 }
             }
+            .clipped()
             .onChange(of:lib.focus) { old,new in
                 if let old,new==nil {proxy.scrollTo(old.id,anchor:nil)}
             }
@@ -172,7 +216,7 @@ struct Gallery: View {
                     }
                     if lib.focus != nil {
                         switch event.keyCode {
-                        case 53,36:lib.focus=nil
+                        case 49,53,36:lib.focus=nil
                         case 123:lib.step(-1)
                         case 124:lib.step(1)
                         default:return event

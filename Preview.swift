@@ -101,6 +101,16 @@ enum Preview {
         throw CocoaError(.fileReadCorruptFile)
     }
 
+    // Fujifilm pads the 3:2 photograph inside the 640 × 480 JPEG.
+    // Apply the crop only to the grid. The large preview and original stay intact.
+    static func gridImage(_ image: CGImage) -> CGImage {
+        let w = image.width, h = image.height
+        guard min(w,h)==480,max(w,h)==640 else { return image }
+        let side = 416
+        let box = CGRect(x:(w-side)/2,y:(h-side)/2,width:side,height:side)
+        return image.cropping(to:box) ?? image
+    }
+
     static func render(_ shot: Shot, large: Bool = false, strict: Bool = false) -> CGImage? {
         let maxPixel = large ? 1920 : 640
         let options: [CFString:Any] = [kCGImageSourceThumbnailMaxPixelSize:maxPixel,kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailFromImageAlways:true]
@@ -138,7 +148,9 @@ final class Thumbnails: @unchecked Sendable {
             await withCheckedContinuation { continuation in
                 queue.addOperation {
                     if cancelled.isCancelled { continuation.resume(returning:nil); return }
-                    let image = autoreleasepool { Preview.render(shot,large:large) }
+                    let image = autoreleasepool {
+                        Preview.render(shot,large:large).map { large ? $0 : Preview.gridImage($0) }
+                    }
                     if let image { self.cache.setObject(image,forKey:key as NSString,cost:image.bytesPerRow*image.height) }
                     continuation.resume(returning:image)
                 }
