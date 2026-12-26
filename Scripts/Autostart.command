@@ -11,11 +11,11 @@ if [[ "${1:-}" = off ]]; then
     echo "Autostart deaktiviert."
     exit 0
 fi
-codesign --verify ../Lichtwahl.app
+codesign --verify ../build/Build/Products/Release/Lichtwahl.app
 if [[ -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != de.lokal.Lichtwahl ]]; then exit 1; fi
 mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
 launchctl bootout "$domain/$label" 2>/dev/null || true
-ditto --noextattr ../Lichtwahl.app "$app"
+ditto --noextattr ../build/Build/Products/Release/Lichtwahl.app "$app"
 codesign --verify "$app"
 plutil -create xml1 "$agent"
 plutil -insert Label -string "$label" "$agent"
