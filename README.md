@@ -1,6 +1,23 @@
-# Lichtwahl 2.1
+# Lichtwahl
 
-Native App für Apple Silicon ab macOS 14. Der Build ist lokal signiert und nicht notarisiert. Die App liegt auf diesem Mac im persönlichen Programme-Ordner.
+Lichtwahl ist eine native macOS-App zum Sichten und Importieren von Fujifilm-HIF-Aufnahmen. Sie lädt die eingebetteten JPEG-Vorschauen direkt von der Karte und übergibt die ausgewählten Originaldateien an Apple Fotos.
+
+## Warum laden Fujifilm-Vorschaubilder in Fotos so langsam?
+
+Die SD-Karte lässt sich schnell kopieren, aber im Importfenster von **Fotos** und **Digitale Bilder** erscheinen nur etwa zwei Bilder pro Sekunde. Bei untersuchten 10-Bit-HEIF-Dateien meldete der gemeinsame macOS-Dienst `mscamerad-xpc` wiederholt `HEIF to JPEG recode failed` und `err=-15476`. Die vorhandenen JPEG-Vorschauen ließen sich separat lesen. Lichtwahl nutzt dafür einen eigenen Leseweg. Das Fehlerbild allein erlaubt keine Aussage zum Zustand der Karte.
+
+**[English diagnostic guide for users and AI assistants](docs/fujifilm-heif-macos.md)** · Slow Fujifilm .HIF / HEIF thumbnails in Apple Photos and Image Capture on macOS. Includes log signatures, reproduction steps, measurements, limitations and the workaround.
+
+## Schnellstart
+
+Für macOS 14 oder neuer mit Xcode. Öffne `Lichtwahl.xcodeproj`, wähle das Schema **Lichtwahl** und starte mit ⌘R. Alternativ im Projektordner ausführen.
+
+```sh
+./Scripts/build.sh
+open build/Build/Products/Release/Lichtwahl.app
+```
+
+Der lokale Build ist ad hoc signiert. Optional überschreibt eine von Git ausgeschlossene `Signing.local.xcconfig` die Signiereinstellungen. Die App hat eine deutsche Oberfläche.
 
 ## Galerie
 
@@ -22,20 +39,28 @@ Für frühere Importe im Kartenmenü „Mit Fotos abgleichen …“ wählen. Daf
 
 Der LaunchAgent de.lokal.Lichtwahl.Mount läuft im angemeldeten Benutzerkonto. Der Helfer reagiert auf neu eingebundene, lokale Wechselmedien. Er sucht HIF, HEIF oder HEIC in DCIM-Unterordnern mit der Endung _FUJI oder prüft bis zu vier passende Dateiköpfe pro anderem Unterordner auf FUJIFILM. Karten nur mit JPEG oder RAF lösen keinen Start aus. Der Helfer importiert nie automatisch. Falls macOS fragt, Zugriff auf Wechselmedien erlauben.
 
-Im Terminal im Quellcodeordner schaltet `./Autostart.command off` den Helfer ab. `./Autostart.command` installiert die danebenliegende App und schaltet den Helfer wieder ein. Die App vorher beenden.
+Nach dem Release-Build die App beenden. Optional installiert `./Scripts/Autostart.command` die App unter `~/Applications` und aktiviert den benutzerspezifischen LaunchAgent. Eine vorhandene Lichtwahl-Installation wird dabei aktualisiert. `./Scripts/Autostart.command off` deaktiviert den Helfer.
 
-## Entwicklung
+## Entwicklung und Tests
 
-Mit Xcode im Quellordner ausführen. Das Build-Skript ersetzt die danebenliegende Lichtwahl.app.
+- `Lichtwahl/Core` enthält den HIF-Leser, die EXIF-Zeit und den Importverlauf.
+- `Lichtwahl/UI` enthält die Galerie. `Lichtwahl/Library.swift` verwaltet Auswahl und PhotoKit.
+- `LichtwahlMount` wird als eigenes Xcode-Target gebaut und in die App eingebettet.
+- `swift test` prüft die Kernfunktionen mit synthetischen Testdaten, ohne Speicherkarte oder Zugriff auf Fotos.
+
+Für optionale Integrationstests einen lokalen Ordner mit mindestens drei kopierten Fujifilm-HIFs angeben. Der Vorschautest verlangt das unterstützte JPEG-Layout. Die Tests schreiben keine Bilder in Fotos.
 
 ```sh
-./build.sh
-swiftc -O Preview.swift Dates.swift Test.swift -o /tmp/LichtwahlTest
-swiftc -O Preview.swift Dates.swift History.swift Library.swift Preflight.swift -o /tmp/LichtwahlPreflight
-swiftc -O Preview.swift Dates.swift History.swift Check.swift -o /tmp/LichtwahlCheck
-/tmp/LichtwahlTest /Volumes/CARD/DCIM
-/tmp/LichtwahlPreflight /Volumes/CARD/DCIM
-/tmp/LichtwahlCheck /Volumes/CARD/DCIM
+folder="/Pfad/zu/Testbildern"
+mkdir -p build/tests
+swiftc -O Lichtwahl/Core/*.swift Tests/Integration/Test.swift -o build/tests/preview
+swiftc -O Lichtwahl/Core/*.swift Lichtwahl/Library.swift Tests/Integration/Preflight.swift -o build/tests/preflight
+swiftc -O Lichtwahl/Core/*.swift Tests/Integration/Check.swift -o build/tests/sections
+build/tests/preview "$folder"
+build/tests/preflight "$folder"
+build/tests/sections "$folder"
 ```
 
-Die Tests prüfen Vorschauen, Original-URLs und Kapitelgrenzen ohne Schreibzugriff auf Fotos.
+## Historie
+
+Die Tags `v1.0`, `v2.0` und `v2.1` dokumentieren drei rekonstruierte Quellstände vor der Einführung des Xcode-Projekts. Der aktuelle Entwicklungsstand liegt auf `main`.
