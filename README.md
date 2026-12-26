@@ -1,29 +1,41 @@
-# Lichtwahl 1.0
+# Lichtwahl 2.0
 
-Native SwiftUI-App für macOS 14 oder neuer. Der beiliegende Build läuft auf Apple Silicon. Die App ist lokal signiert und nicht notarisiert.
+Native App für Apple Silicon ab macOS 14. Der Build ist lokal signiert und nicht notarisiert. Die App liegt auf diesem Mac im persönlichen Programme-Ordner.
 
-## Bedienung
+## Galerie
 
-Bei einer einzelnen erkannten Kamera-Karte öffnet sich DCIM automatisch. Über „Quelle“ lässt sich auch ein Unterordner wählen. Bei einem Kartenwechsel ggf. mit ⌘R neu laden.
+- Zwei Finger auf dem Trackpad spreizen oder zusammenziehen. Das Raster merkt sich die gewählte Stufe von 2 bis 14 Spalten. Alternativ funktionieren ⌘+ und ⌘−.
+- Klick oder Punkt markiert eine Aufnahme oder hebt die Markierung auf. Im Raster gilt der Punkt für das Bild unter dem Zeiger, sonst für das zuletzt aktive oder erste Bild. Umschalt-Klick markiert einen Bereich.
+- Doppelklick öffnet das ganze Bild im Fenster. Links und rechts blättern. Punkt schaltet die Auswahl um. Esc oder Doppelklick führt zurück.
+- Die erste Ansicht nutzt die Dateizeiten. Lichtwahl liest im Hintergrund die EXIF-Aufnahmezeit, speichert sie lokal und sortiert nach Ortszeit des Mac. Ohne EXIF bleibt die Dateizeit. Sobald die Prüfung fertig ist, kann der Import beginnen.
+- Über den Kartennamen unten links lässt sich ein anderer Ordner wählen.
 
-- Ein Klick markiert ein Foto. Ein zweiter Klick hebt die Auswahl auf. Umschalt-Klick fügt einen Bereich hinzu.
-- Über den Pfeil oben rechts im Bild oder das Kontextmenü öffnet sich die größere Vorschau. Die Pfeiltasten wechseln das Bild, die Leertaste ändert die Auswahl und Esc kehrt zum Raster zurück.
-- Die Dateisuche filtert das Raster. Auch ausgeblendete Auswahlen bleiben für den Import markiert.
-- „In Fotos importieren“ zeigt vor dem Kopieren Anzahl und Datenmenge. Erlaube das Hinzufügen zu Fotos. Die Systemfotomediathek kann je nach deinen Einstellungen mit iCloud synchronisiert werden.
-- Die SD-Karte bis zum Abschluss eingesteckt lassen. Beim Stoppen wird das aktuelle Paket von bis zu zehn Bildern noch verarbeitet. Die App verhindert erneute Importe derselben Dateien nur innerhalb der aktuellen Sitzung. Sie liest die Mediathek nicht aus.
+## Importe
 
-## Umsetzung und Tests
+Die App übergibt die unveränderte HIF-Datei an PhotoKit. Die JPEGs im Raster sind nur Vorschauen. Die Karte bis zum Ende eingesteckt lassen. Nach „Stoppen“ wird noch das aktuelle Paket von bis zu zehn Aufnahmen verarbeitet. Die Systemfotomediathek kann mit iCloud synchronisiert sein.
 
-Lichtwahl prüft die JPEG-Einträge 512 und 513 im HIF-Container und ihre thmb-Verweise auf das Primärbild. Für andere Layouts versucht die App eine ImageIO-Vorschau. Beim Import bekommt PhotoKit die URL des Originals als Fotoressource mit Originalnamen und deaktivierter Verschiebung. Die angezeigten JPEGs werden nie als Importquelle verwendet.
+Lichtwahl speichert erfolgreich importierte Dateinamen mit Größe und Aufnahmezeit auf diesem Mac. Das eingeklappte Kapitel beginnt mit der neuesten importierten Aufnahme und enthält auch alle älteren, noch nicht importierten Bilder. Diese bleiben nach dem Aufklappen auswählbar. Manuelles Zuklappen entfernt die dortigen Markierungen. „Alle auswählen“ berücksichtigt nur geöffnete Kapitel.
 
-Im Quellordner mit installiertem Xcode ausführen. Das Build-Skript ersetzt die daneben liegende Lichtwahl.app.
+Für frühere Importe im Kartenmenü „Mit Fotos abgleichen …“ wählen. Dafür fragt macOS nach Lese- und Schreibzugriff. Der Abgleich liest nur Metadaten und vergleicht Originaldateinamen und Aufnahmezeit mit weniger als einer Sekunde Differenz. Umbenennungen oder korrigierte Uhrzeiten können Treffer verhindern. Identische Namen und Aufnahmezeiten sind kein eindeutiger Inhaltsnachweis. Einmal erkannte Importe bleiben lokal gespeichert, auch wenn Bilder später aus Fotos entfernt werden.
+
+## Autostart
+
+Der LaunchAgent de.lokal.Lichtwahl.Mount läuft im angemeldeten Benutzerkonto. Der Helfer reagiert auf neu eingebundene, lokale Wechselmedien. Er sucht HIF, HEIF oder HEIC in DCIM-Unterordnern mit der Endung _FUJI oder prüft bis zu vier passende Dateiköpfe pro anderem Unterordner auf FUJIFILM. Karten nur mit JPEG oder RAF lösen keinen Start aus. Der Helfer importiert nie automatisch. Falls macOS fragt, Zugriff auf Wechselmedien erlauben.
+
+Im Terminal im Quellcodeordner schaltet `./Autostart.command off` den Helfer ab. `./Autostart.command` installiert die danebenliegende App und schaltet den Helfer wieder ein. Die App vorher beenden.
+
+## Entwicklung
+
+Mit Xcode im Quellordner ausführen. Das Build-Skript ersetzt die danebenliegende Lichtwahl.app.
 
 ```sh
 ./build.sh
-swiftc -O Preview.swift Test.swift -o /tmp/LichtwahlTest
+swiftc -O Preview.swift Dates.swift Test.swift -o /tmp/LichtwahlTest
+swiftc -O Preview.swift Dates.swift History.swift Library.swift Preflight.swift -o /tmp/LichtwahlPreflight
+swiftc -O Preview.swift Dates.swift History.swift Check.swift -o /tmp/LichtwahlCheck
 /tmp/LichtwahlTest /Volumes/CARD/DCIM
-swiftc Preview.swift Library.swift Preflight.swift -o /tmp/LichtwahlPreflight
 /tmp/LichtwahlPreflight /Volumes/CARD/DCIM
+/tmp/LichtwahlCheck /Volumes/CARD/DCIM
 ```
 
-Der erste Test prüft die eingebetteten JPEGs ohne Ersatzvorschauen. Der zweite prüft die Original-URLs und Dateitypen ohne Schreibzugriff auf Fotos. Beide Tests wurden mit Fujifilm-HIF-Dateien ausgeführt. Ein echter Import wurde nicht getestet.
+Die Tests prüfen Vorschauen, Original-URLs und Kapitelgrenzen ohne Schreibzugriff auf Fotos.

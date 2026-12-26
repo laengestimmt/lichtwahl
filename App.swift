@@ -5,7 +5,7 @@ import SwiftUI
     var body: some Scene {
         Window("Lichtwahl",id:"main") {
             Browser().environmentObject(library)
-                .frame(minWidth:810,minHeight:520)
+                .frame(minWidth:640,minHeight:520)
                 .onAppear { library.start(); NSApp.activate(ignoringOtherApps:true) }
                 .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didMountNotification)) { _ in library.discover() }
                 .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didUnmountNotification)) { _ in library.discover() }
@@ -22,11 +22,15 @@ struct Picture: View {
     @State private var failed=false
     var body: some View {
         ZStack {
-            Color.black.opacity(0.94)
+            large ? Color.black : Color.secondary.opacity(0.12)
             if let bitmap {
-                Image(decorative:bitmap,scale:1).resizable().scaledToFit()
+                if large { Image(decorative:bitmap,scale:1).resizable().scaledToFit() }
+                else { GeometryReader { g in
+                    Image(decorative:bitmap,scale:1).resizable().scaledToFill()
+                        .frame(width:g.size.width,height:g.size.height).clipped()
+                } }
             } else if failed {
-                Label("Keine Vorschau",systemImage:"photo.badge.exclamationmark").foregroundStyle(.white)
+                Image(systemName:"exclamationmark.triangle").foregroundStyle(.white)
             } else { ProgressView().controlSize(.small).colorScheme(.dark) }
         }.task(id:shot) {
             failed=false; bitmap=nil
@@ -37,123 +41,202 @@ struct Picture: View {
 }
 
 struct Tile: View {
-    @EnvironmentObject var lib: Library
-    let shot: Shot
-    @State private var hover=false
+    @EnvironmentObject var lib:Library
+    let shot:Shot
     var body: some View {
         let picked=lib.selected.contains(shot)
         let done=lib.imported.contains(shot)
-        VStack(spacing:6) {
-            ZStack(alignment:.topTrailing) {
-                Button { lib.toggle(shot) } label: {
-                    Picture(shot:shot).aspectRatio(1.38,contentMode:.fit)
-                        .clipShape(RoundedRectangle(cornerRadius:9))
-                        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(picked ? Color.accentColor : .clear,lineWidth:3))
-                        .overlay(alignment:.topLeading) {
-                            Image(systemName:done ? "checkmark.seal.fill" : picked ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size:20,weight:.medium)).symbolRenderingMode(.palette)
-                                .foregroundStyle(.white,done ? Color.green : Color.accentColor)
-                                .background(.black.opacity(0.4),in:Circle()).padding(9)
-                        }
-                }.buttonStyle(.plain).accessibilityLabel(shot.name).accessibilityValue(done ? "Importiert" : picked ? "Ausgewählt" : "Nicht ausgewählt")
-                if hover {
-                    Button {lib.focus=shot} label: { Image(systemName:"arrow.up.left.and.arrow.down.right").padding(7).background(.black.opacity(0.7),in:Circle()).foregroundStyle(.white) }
-                        .buttonStyle(.plain).padding(6).help("Große Vorschau")
+        Color.clear.aspectRatio(1,contentMode:.fit)
+            .overlay {Picture(shot:shot)}
+            .clipShape(RoundedRectangle(cornerRadius:2))
+            .overlay(alignment:.bottomTrailing) {
+                if picked || done {
+                    Image(systemName:done ? "checkmark.seal.fill" : "checkmark.circle.fill")
+                        .font(.system(size:20,weight:.semibold)).symbolRenderingMode(.palette)
+                        .foregroundStyle(.white,done ? Color.green : Color.accentColor)
+                        .background(.black.opacity(0.18),in:Circle()).shadow(radius:2).padding(6)
                 }
             }
-            HStack {
-                Text(shot.name).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Text(done ? "In Fotos" : ByteCountFormatter.string(fromByteCount:Int64(shot.size),countStyle:.file)).font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal,3)
-        }.onHover {hover=$0}
-        .contextMenu { Button("Große Vorschau") {lib.focus=shot} }
+            .overlay { if picked {Rectangle().strokeBorder(Color.accentColor,lineWidth:2)} }
+            .contentShape(Rectangle())
+            .onTapGesture(count:2) { lib.cursor=shot; lib.focus=shot }
+            .onTapGesture { lib.cursor=shot; lib.toggle(shot) }
+            .accessibilityElement(children:.ignore).accessibilityLabel(shot.name)
+            .accessibilityValue(done ? "Importiert" : picked ? "Ausgewählt" : "Nicht ausgewählt")
+            .accessibilityAddTraits(.isButton).accessibilityAction {lib.cursor=shot;lib.toggle(shot)}
     }
 }
 
-struct Detail: View {
-    @EnvironmentObject var lib: Library
-    var body: some View {
-        VStack(spacing:0) {
-            if let current=lib.focus {
-                Picture(shot:current,large:true).id(current)
-                HStack(spacing:14) {
-                    Button {lib.step(-1)} label:{Image(systemName:"chevron.left")}.keyboardShortcut(.leftArrow,modifiers:[])
-                    Button {lib.step(1)} label:{Image(systemName:"chevron.right")}.keyboardShortcut(.rightArrow,modifiers:[])
-                    Text(current.name).font(.headline)
-                    Spacer()
-                    Button(lib.imported.contains(current) ? "Importiert" : lib.selected.contains(current) ? "Abwählen" : "Auswählen") {lib.toggle(current)}.keyboardShortcut(.space,modifiers:[]).disabled(lib.imported.contains(current))
-                    Button("Fertig"){lib.focus=nil}.keyboardShortcut(.cancelAction)
-                }.padding()
+struct Gallery: View {
+    @EnvironmentObject var lib:Library
+    @AppStorage("columns") var columns=5
+    @State private var initial:Int?
+    @State private var pointed:Shot?
+    @State private var zoomTarget:Shot?
+
+    @State private var keys:Any?
+    @Environment(\.accessibilityReduceMotion) var reduce
+    var motion: Animation? {reduce ? nil : .spring(response:0.29,dampingFraction:0.9)}
+    @ViewBuilder func days(_ groups:[DayGroup])->some View {
+        ForEach(groups) { day in
+            Section {
+                ForEach(day.items) { shot in
+                    Tile(shot:shot).id(shot.id)
+                        .onHover { over in
+                            if over {pointed=shot} else if pointed==shot {pointed=nil}
+                        }
+                }
+            } header: {
+                Text(day.title).font(.system(size:21,weight:.bold)).frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.horizontal,15).padding(.top,16).padding(.bottom,8)
             }
-        }.frame(width:min(960,(NSScreen.main?.visibleFrame.width ?? 1040)-100),height:min(740,(NSScreen.main?.visibleFrame.height ?? 850)-145))
+        }
+    }
+    func resize(_ count:Int,_ proxy:ScrollViewProxy) {
+        let n=min(14,max(2,count))
+        guard n != columns else {return}
+        let anchor=zoomTarget ?? pointed ?? lib.cursor
+        withAnimation(motion) {columns=n}
+        if let shot=anchor {
+            DispatchQueue.main.async {
+                withAnimation(motion){proxy.scrollTo(shot.id,anchor:nil)}
+            }
+        }
+    }
+    var body:some View {
+        ScrollViewReader { proxy in
+            ZStack {
+                ScrollView {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:1),spacing:2),count:columns),spacing:2) {
+                        days(lib.sections.recent)
+                        if !lib.sections.archive.isEmpty {
+                            Section { Color.clear.frame(height:0) } header: {
+                                Button {
+                                    withAnimation(motion) {
+                                        lib.expanded.toggle()
+                                        if !lib.expanded {
+                                            lib.selected.formIntersection(lib.visible)
+                                            if let c=lib.cursor,!lib.visible.contains(c) {lib.cursor=nil}
+                                        }
+                                    }
+                                } label:{
+                                    HStack(spacing:9) {
+                                        Image(systemName:"chevron.right").rotationEffect(.degrees(lib.expanded ? 90 : 0)).font(.headline)
+                                        Text("Letzter Import und ältere Aufnahmen").font(.title3.bold())
+                                        Spacer()
+                                        Text("\(lib.shots.count-lib.sections.boundary)").foregroundStyle(.secondary)
+                                    }.padding(16).background(Color.secondary.opacity(0.08)).contentShape(Rectangle())
+                                }.buttonStyle(.plain).padding(.top,14)
+                            }
+                            if lib.expanded { days(lib.sections.archive) }
+                        }
+                    }.padding(.bottom,14)
+                }
+                .simultaneousGesture(MagnifyGesture(minimumScaleDelta:0.025).onChanged { v in
+                    if initial==nil { initial=columns; zoomTarget=pointed }
+                    resize(Int((CGFloat(initial ?? columns)/max(0.12,v.magnification)).rounded()),proxy)
+                }.onEnded {_ in initial=nil; zoomTarget=nil})
+                .opacity(lib.focus==nil ? 1:0).allowsHitTesting(lib.focus==nil)
+                if let shot=lib.focus {
+                    Picture(shot:shot,large:true).id(shot).contentShape(Rectangle())
+                        .onTapGesture(count:2){lib.focus=nil}
+                        .overlay(alignment:.topLeading) {
+                            Button {lib.focus=nil} label:{ Image(systemName:"chevron.left").font(.title3.bold()).padding(12).background(.black.opacity(0.5),in:Circle()) }
+                                .buttonStyle(.plain).foregroundStyle(.white).padding().help("Zurück zum Raster")
+                        }
+                        .overlay(alignment:.bottomTrailing) {
+                            if lib.selected.contains(shot) || lib.imported.contains(shot) {
+                                Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,Color.accentColor).font(.title).padding()
+                            }
+                        }
+                }
+            }
+            .onChange(of:lib.focus) { old,new in
+                if let old,new==nil {proxy.scrollTo(old.id,anchor:nil)}
+            }
+            .onAppear {
+                guard keys==nil else {return}
+                keys=NSEvent.addLocalMonitorForEvents(matching:.keyDown){ event in
+                    guard !lib.importing,!lib.comparing,let w=event.window,w.isKeyWindow,w.attachedSheet==nil,w.sheetParent==nil,NSApp.modalWindow==nil else {return event}
+                    let ch=event.charactersIgnoringModifiers ?? ""
+                    if event.modifierFlags.contains(.command) && lib.focus==nil {
+                        if ["+","=","-","−"].contains(ch) || [24,27,69,78].contains(event.keyCode) { resize(columns+((["-","−"].contains(ch) || [27,78].contains(event.keyCode)) ? 1 : -1),proxy); return nil }
+                        return event
+                    }
+                    guard event.modifierFlags.intersection([.command,.control,.option]).isEmpty else {return event}
+                    if ch=="." {
+                        if !event.isARepeat,let shot=lib.focus ?? pointed ?? lib.cursor ?? lib.visible.first {
+                            lib.cursor=shot; lib.toggle(shot)
+                        }
+                        return nil
+                    }
+                    if lib.focus != nil {
+                        switch event.keyCode {
+                        case 53,36:lib.focus=nil
+                        case 123:lib.step(-1)
+                        case 124:lib.step(1)
+                        default:return event
+                        }
+                        return nil
+                    }
+                    return event
+                }
+            }
+            .onDisappear {if let keys {NSEvent.removeMonitor(keys)};keys=nil}
+        }
     }
 }
 
 struct Browser: View {
-    @EnvironmentObject var lib: Library
-    @State private var zoom=212.0
+    @EnvironmentObject var lib:Library
     @State private var confirm=false
-    var body: some View {
-        let list=lib.filtered
+    var body:some View {
         VStack(spacing:0) {
-            HStack(spacing:14) {
-                Image(systemName:"sdcard.fill").font(.title).foregroundStyle(Color.accentColor)
-                VStack(alignment:.leading,spacing:2) {
-                    Text(lib.title).font(.title3.bold()).lineLimit(1)
-                    Text("\(list.count) Aufnahmen").foregroundStyle(.secondary).font(.callout)
-                }.help(lib.folder?.path ?? "Karte einstecken")
-                Menu {
-                    ForEach(lib.cards,id:\.self) { u in Button(u.deletingLastPathComponent().lastPathComponent) {lib.load(u)} }
-                    Button("Ordner öffnen …"){lib.choose()}.keyboardShortcut("o")
-                } label:{Text("Quelle")}.fixedSize()
-                Button { lib.discover(); if let f=lib.folder { lib.load(f) } } label:{Image(systemName:"arrow.clockwise")}.help("Neu laden").keyboardShortcut("r")
-                Spacer()
-                TextField("Dateiname suchen",text:$lib.search).textFieldStyle(.roundedBorder).frame(width:164)
-                Image(systemName:"square.grid.3x3")
-                Slider(value:$zoom,in:150...330).frame(width:88).accessibilityLabel("Vorschaugröße")
-            }.padding(16).disabled(lib.importing)
-            Divider()
-            ZStack {
-                Color(nsColor:.underPageBackgroundColor)
-                if lib.busy { ProgressView("Karte wird gelesen …") }
-                else if list.isEmpty {
-                    VStack(spacing:12) {
-                        Image(systemName:"photo.stack").font(.system(size:44)).foregroundStyle(.secondary)
-                        Text(lib.folder == nil ? "SD-Karte einstecken" : "Keine passenden Aufnahmen").font(.title2.bold())
-                        Text("Wähle eine Kamera-Karte oder einen Ordner mit HIF-, HEIF- oder HEIC-Dateien.").foregroundStyle(.secondary)
-                        Button("Ordner öffnen …"){lib.choose()}
+            if lib.busy || lib.comparing {
+                ProgressView(lib.busy ? "Aufnahmen lesen …" : "Mit Fotos abgleichen …").frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if lib.shots.isEmpty {
+                VStack(spacing:14) {
+                    Image(systemName:"sdcard").font(.system(size:42)).foregroundStyle(.secondary)
+                    Text(lib.folder==nil ? "Fujifilm-Karte einstecken" : "Keine HIF-Aufnahmen").font(.title2.bold())
+                    Button("Ordner öffnen …"){lib.choose()}
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {
+                Gallery().disabled(lib.importing)
+            }
+            if lib.focus==nil {
+                Divider()
+                HStack(spacing:14) {
+                    if lib.importing {
+                        ProgressView(value:Double(lib.completed),total:Double(max(1,lib.total))).frame(width:136)
+                        Text("\(lib.completed) von \(lib.total) · Karte eingesteckt lassen")
+                        Spacer()
+                        Button(lib.cancel ? "Wird gestoppt …" : "Stoppen"){lib.cancel=true}.disabled(lib.cancel)
+                    } else {
+                        Menu {
+                            ForEach(lib.cards,id:\.self) {u in Button(u.deletingLastPathComponent().lastPathComponent){lib.load(u)}}
+                            Button("Ordner öffnen …"){lib.choose()}.keyboardShortcut("o")
+                            Button("Neu laden"){lib.discover();if let f=lib.folder{lib.load(f)}}.keyboardShortcut("r")
+                            Divider()
+                            Button("Mit Fotos abgleichen …"){lib.compare()}.disabled(lib.shots.isEmpty || lib.dating)
+                        } label:{Label(lib.title,systemImage:"sdcard")}.fixedSize().disabled(lib.comparing)
+                        Text("\(lib.shots.count) Aufnahmen").foregroundStyle(.secondary)
+                        if lib.dating {ProgressView().controlSize(.small).help("Aufnahmezeiten werden gelesen …")}
+                        Spacer()
+                        Button(lib.selected.isEmpty ? "Alle auswählen" : "Auswahl aufheben"){
+                            if lib.selected.isEmpty {lib.selected=Set(lib.visible).subtracting(lib.imported)}
+                            else {lib.selected=[]}
+                        }.buttonStyle(.link).disabled(lib.visible.isEmpty || lib.comparing)
+                        Button(lib.selected.isEmpty ? "Importieren" : "\(lib.selected.count) importieren"){confirm=true}
+                            .buttonStyle(.borderedProminent).disabled(lib.selected.isEmpty || lib.comparing || lib.dating)
                     }
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:zoom),spacing:14)],spacing:18) {
-                            ForEach(list) { shot in Tile(shot:shot) }
-                        }.padding(16)
-                    }.id(lib.folder)
-                }
-            }.disabled(lib.importing)
-            Divider()
-            HStack(spacing:12) {
-                if lib.importing {
-                    ProgressView(value:Double(lib.completed),total:Double(max(1,lib.total))).frame(width:180)
-                    Text("\(lib.completed) von \(lib.total) importiert · Karte eingesteckt lassen")
-                    Spacer()
-                    Button(lib.cancel ? "Wird gestoppt …" : "Nach diesem Paket stoppen"){lib.cancel=true}.disabled(lib.cancel)
-                } else {
-                    Button(lib.search.isEmpty ? "Alle auswählen" : "Treffer auswählen") {lib.selected.formUnion(list.filter{!lib.imported.contains($0)})}.disabled(list.isEmpty).keyboardShortcut("a")
-                    Button("Auswahl aufheben"){lib.selected=[]}.disabled(lib.selected.isEmpty)
-                    Spacer()
-                    Text("\(lib.selected.count) ausgewählt").foregroundStyle(.secondary)
-                    Button {confirm=true} label:{Label("In Fotos importieren",systemImage:"square.and.arrow.down")}.buttonStyle(.borderedProminent).controlSize(.large).disabled(lib.selected.isEmpty)
-                }
-            }.padding(14)
+                }.padding(.horizontal,14).frame(height:48)
+            }
         }
-        .sheet(isPresented:Binding(get:{lib.focus != nil},set:{if !$0 {lib.focus=nil}})) {Detail().environmentObject(lib)}
         .alert("Originale in Fotos importieren?",isPresented:$confirm) {
             Button("Abbrechen",role:.cancel){}
             Button("Importieren"){lib.send()}
         } message:{
-            Text("\(lib.selected.count) ausgewählte Dateien (\(ByteCountFormatter.string(fromByteCount:lib.selected.reduce(Int64(0)){$0+Int64($1.size)},countStyle:.file))) werden unverändert in die Systemfotomediathek kopiert. Die Karte bleibt unverändert. Bereits vorhandene Fotos können doppelt erscheinen. Die Auswahl umfasst auch ausgeblendete Treffer.")
+            Text("\(lib.selected.count) ausgewählte Dateien werden unverändert in die Systemfotomediathek kopiert. Bereits vorhandene Fotos können doppelt erscheinen.")
         }
         .alert("Lichtwahl",isPresented:Binding(get:{lib.note != nil},set:{if !$0 {lib.note=nil}})) {Button("OK"){lib.note=nil}} message:{Text(lib.note ?? "")}
     }

@@ -5,25 +5,30 @@ struct Shot: Identifiable, Hashable {
     let url: URL
     let size: Int
     let changed: Date
+    var captured: Date
+    var cacheID:String { "\(url.path)|\(size)|\(changed.timeIntervalSince1970)" }
+    static func ==(a:Shot,b:Shot)->Bool {a.url==b.url && a.changed==b.changed && a.size==b.size}
+    func hash(into h:inout Hasher){h.combine(url);h.combine(size);h.combine(changed)}
     var id: URL { url }
     var name: String { url.lastPathComponent }
-    init?(_ u: URL) {
+    init?(_ u: URL, metadata:Bool=true) {
         guard let a = try? u.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]),
               a.isRegularFile == true, a.isSymbolicLink != true, let s = a.fileSize, s > 0, let d = a.contentModificationDate else { return nil }
         url = u
         size = s
         changed = d
+        captured = metadata ? (CameraDate.original(u) ?? d) : d
     }
-    static func scan(_ folder: URL) throws -> [Shot] {
+    static func scan(_ folder: URL, metadata:Bool=true) throws -> [Shot] {
         var failure: Error?
         guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey], options: [.skipsHiddenFiles,.skipsPackageDescendants], errorHandler: { _,err in failure=err; return false }) else { throw CocoaError(.fileReadNoPermission) }
         var result = [Shot]()
         for case let file as URL in e {
             if Task.isCancelled { throw CancellationError() }
-            if ["hif","heif","heic"].contains(file.pathExtension.lowercased()), let shot = Shot(file) { result.append(shot) }
+            if ["hif","heif","heic"].contains(file.pathExtension.lowercased()), let shot = Shot(file, metadata:metadata) { result.append(shot) }
         }
         if let failure { throw failure }
-        return result.sorted { $0.changed == $1.changed ? $0.url.path > $1.url.path : $0.changed > $1.changed }
+        return result.sorted { $0.captured == $1.captured ? $0.url.path > $1.url.path : $0.captured > $1.captured }
     }
 }
 
